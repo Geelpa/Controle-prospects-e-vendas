@@ -102,7 +102,7 @@ function isGeneralLossProspect(item) {
 }
 
 function isValidProspect(item) {
-    return getProspectStatusCategory(item) !== "noViability" &&
+    return !["noViability", "aborted"].includes(getProspectStatusCategory(item)) &&
         !isNoStartProspect(item)
 }
 

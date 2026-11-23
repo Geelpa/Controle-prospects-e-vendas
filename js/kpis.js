@@ -88,6 +88,8 @@ function appendConversionTooltipDetails(card) {
     const period = card.dataset.conversionPeriod || "Todos os meses e anos"
     const wins = Number(card.dataset.conversionWins || 0)
     const losses = Number(card.dataset.conversionLosses || 0)
+    const validProspects = Number(card.dataset.conversionValidProspects || 0)
+    const adjustedRate = card.dataset.adjustedConversionRate || "--"
     const meter = document.createElement("div")
     meter.className = "kpi-tip-meter"
     meter.setAttribute("aria-hidden", "true")
@@ -115,6 +117,9 @@ function appendConversionTooltipDetails(card) {
     appendKpiTooltipText("p", wins + losses > 0
         ? `${wins} ativações no mês pela data de ativação + ${losses} perdas pela data de cadastro.`
         : "Sem Vencemos ou Perdemos no período.", "kpi-tip-detail")
+    appendKpiTooltipText("p", validProspects > 0
+        ? `Conversão ajustada: ${adjustedRate}% (${wins} Vencemos / ${validProspects} prospects válidos).`
+        : "Conversão ajustada indisponível: sem prospects válidos no período.", "kpi-tip-detail")
 }
 
 function appendKpiTooltipText(tagName, text, className) {
@@ -142,6 +147,7 @@ function updateKPIs({
     alreadyClients,
     cancelled,
     conversion,
+    adjustedConversion,
     averageTicket,
     totalTaxPaid // <-- Adicione aqui nos parâmetros
 }) {
@@ -191,7 +197,20 @@ function updateKPIs({
             minimumFractionDigits: 1,
             maximumFractionDigits: 1
         })}%`
-    updateConversionTooltip(conversionWins, conversionLosses, conversion)
+    document.getElementById("adjustedConversionRate").innerText =
+        `Conversão ajustada: ${adjustedConversion === null
+            ? "--"
+            : `${adjustedConversion.toLocaleString("pt-BR", {
+                minimumFractionDigits: 1,
+                maximumFractionDigits: 1
+            })}%`}`
+    updateConversionTooltip(
+        conversionWins,
+        conversionLosses,
+        conversion,
+        validProspects,
+        adjustedConversion
+    )
 }
 
 function updateConversionQuality(value, idPrefix) {
@@ -231,7 +250,7 @@ function getConversionQuality(value) {
     return { name: "Zona de alta performance", range: "70%+" }
 }
 
-function updateConversionTooltip(wins, losses, conversion) {
+function updateConversionTooltip(wins, losses, conversion, validProspects, adjustedConversion) {
     const card = document.getElementById("conversionKpi")
     if (!card) throw new Error("Card de conversão não encontrado")
 
@@ -244,6 +263,9 @@ function updateConversionTooltip(wins, losses, conversion) {
     const formattedConversion = Number.isFinite(conversion)
         ? `${conversion.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
         : "--"
+    const formattedAdjustedConversion = Number.isFinite(adjustedConversion)
+        ? adjustedConversion.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+        : ""
     const filterPeriod = ["monthFilter", "yearFilter", "sellerFilter"].flatMap(id => {
         const filter = document.getElementById(id)
         if (!filter || !filter.value || filter.value === "all") return []
@@ -260,9 +282,11 @@ function updateConversionTooltip(wins, losses, conversion) {
     card.dataset.conversionPeriod = periodDetail
     card.dataset.conversionWins = String(wins)
     card.dataset.conversionLosses = String(losses)
+    card.dataset.conversionValidProspects = String(validProspects)
+    card.dataset.adjustedConversionRate = formattedAdjustedConversion
     card.setAttribute(
         "aria-label",
-        `Conversão: ${formattedConversion}. Saúde: ${quality}. Período: ${periodDetail}.`
+        `Conversão: ${formattedConversion}. Conversão ajustada: ${formattedAdjustedConversion || "indisponível"}. Base: Vencemos sobre prospects válidos. Saúde: ${quality}. Período: ${periodDetail}.`
     )
     if (activeKpiTooltipCard === card) renderKpiFloatingTooltip(card)
 }

@@ -117,6 +117,9 @@ function processData(prospectData, salesData) {
         conversionOutcomeCount > 0
             ? (conversionWins / conversionOutcomeCount) * 100
             : 0;
+    const adjustedConversion = validProspects > 0
+        ? (conversionWins / validProspects) * 100
+        : null;
 
     // --- BLOCO 2: FINANCEIRO (INTEGRALMENTE RESTAURADO) ---
     // Inclui vendas de planos adicionais como receita de contrato, sem somá-los aos prospects.
@@ -169,6 +172,7 @@ function processData(prospectData, salesData) {
         lost,
         conversionWins,
         conversionLosses,
+        adjustedConversion,
         aborted: currentDashboardMetrics.prospectStatusRows.aborted.length,
         noViability,
         generalLosses,
