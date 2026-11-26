@@ -132,6 +132,7 @@ function appendKpiTooltipText(tagName, text, className) {
 function updateKPIs({
     total,
     validProspects,
+    totalContracts,
     prospectsDailyAverage,
     activationsDailyAverage,
     won,
@@ -157,12 +158,14 @@ function updateKPIs({
     document.getElementById("totalProspects").innerText =
         total
     document.getElementById("validProspects").innerText =
-        `Prospects válidos: ${validProspects}`
+        `Prospects válidos: ${validProspects} (${getKpiPercent(validProspects, total)}% do total)`
     document.getElementById("prospectsDailyAverage").innerText =
         formatDailyKpi(prospectsDailyAverage)
 
     document.getElementById("wonDeals").innerText =
         won
+    document.getElementById("wonDealsPercent").innerText =
+        `${getKpiPercent(won, total)}% do total`
     document.getElementById("activationsDailyAverage").innerText =
         formatDailyKpi(activationsDailyAverage)
     document.getElementById("wonPlanBreakdown").innerText =
@@ -174,6 +177,8 @@ function updateKPIs({
         `${getKpiPercent(lost, total)}% do total`
 
     document.getElementById("abortedDealsBelowLost").innerText = aborted
+    document.getElementById("abortedDealsPercent").innerText =
+        `${getKpiPercent(aborted, total)}% do total`
 
     document.getElementById("noViabilityDeals").innerText =
         noViability
@@ -186,8 +191,15 @@ function updateKPIs({
         `${getKpiPercent(inProgress, total)}% do total`
 
     document.getElementById("alreadyClientsDeals").innerText = alreadyClients
-    document.getElementById("generalLossesDeals").innerText = generalLosses
+    document.getElementById("alreadyClientsPercent").innerText =
+        `${getKpiPercent(alreadyClients, won)}% de Vencemos`
+    document.getElementById("generalLossesDeals").innerText =
+        generalLosses
+    document.getElementById("generalLossesPercent").innerText =
+        `${getKpiPercent(generalLosses, total)}% do total`
     document.getElementById("cancelledDeals").innerText = cancelled
+    document.getElementById("cancelledDealsPercent").innerText =
+        `${getKpiPercent(cancelled, totalContracts)}% dos contratos`
 
     document.getElementById("totalTaxPaid").innerText =
         totalTaxPaid

@@ -84,26 +84,49 @@ function getProspectStatusCategory(item) {
     return "other"
 }
 
-function isNoStartProspect(item) {
-    const description = normalize(item?.[COLUMN_MAP.descricao])
+function getNormalizedLossReasons(item) {
+    return [
+        item?.[COLUMN_MAP.descricao],
+        item?.[COLUMN_MAP.motivoPerda]
+    ].map(value => normalize(value)
         .normalize("NFD")
         .replace(/[\u0300-\u036f]/g, "")
         .replace(/[–—−]/g, "-")
-        .replace(/\s+/g, " ")
-        .replace(/\s*-\s*/g, " - ")
+        .replace(/[^a-z0-9]+/g, " ")
+        .trim())
+}
 
-    return description === "perdemos - nao iniciou"
+function isNoStartProspect(item) {
+    const reasons = getNormalizedLossReasons(item)
+    return reasons.some(reason =>
+        ["nao iniciou", "perdemos nao iniciou"].includes(reason)
+    )
+}
+
+function isDelinquentFormerClientProspect(item) {
+    const reasons = getNormalizedLossReasons(item)
+    return reasons.some(reason =>
+        ["ex cliente inadimplente", "perdemos ex cliente inadimplente"].includes(reason)
+    )
+}
+
+function isTreatedLossProspect(item) {
+    return getProspectStatusCategory(item) === "lost" &&
+        !isNoStartProspect(item) &&
+        !isDelinquentFormerClientProspect(item)
 }
 
 function isGeneralLossProspect(item) {
     const category = getProspectStatusCategory(item)
     return ["lost", "aborted", "noViability"].includes(category) ||
-        isNoStartProspect(item)
+        isNoStartProspect(item) ||
+        isDelinquentFormerClientProspect(item)
 }
 
 function isValidProspect(item) {
     return !["noViability", "aborted"].includes(getProspectStatusCategory(item)) &&
-        !isNoStartProspect(item)
+        !isNoStartProspect(item) &&
+        !isDelinquentFormerClientProspect(item)
 }
 
 // Uma venda é real quando o contrato está em um status válido e possui valor.

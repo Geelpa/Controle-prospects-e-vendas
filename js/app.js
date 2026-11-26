@@ -94,14 +94,31 @@ function processData(prospectData, salesData) {
     const salesPerformanceRows = wonRows;
 
     // PERDEMOS: apenas status 'perdemos'
-    const lost = currentDashboardMetrics.prospectStatusRows.lost.length;
+    const treatedLostRows = currentDashboardMetrics.prospectStatusRows.lost
+        .filter(isTreatedLossProspect);
+    const lost = treatedLostRows.length;
 
     // SEM VIABILIDADE: apenas status 'sem viabilidade'
     const noViability = currentDashboardMetrics.prospectStatusRows.noViability.length;
+    const aborted = currentDashboardMetrics.prospectStatusRows.aborted.length;
     const generalLosses = prospectsData.filter(isGeneralLossProspect).length;
     const validProspects = prospectsData.filter(isValidProspect).length;
 
     const contractStatusRows = salesData || [];
+    const hasContractMarker = value => {
+        const normalized = normalize(value);
+        return hasMeaningfulContractField(value) &&
+            !["-", "--", "nao", "não", "false", "0"].includes(normalized);
+    };
+    const totalContracts = contractStatusRows.filter(item => [
+        item?.[COLUMN_MAP.statusContrato],
+        item?.[COLUMN_MAP.idContrato],
+        item?.[COLUMN_MAP.contrato],
+        item?.[COLUMN_MAP.descricaoCancelamento],
+        item?.[COLUMN_MAP.dataCancelamento],
+        item?.[COLUMN_MAP.descricaoDesistencia],
+        item?.[COLUMN_MAP.dataDesistencia]
+    ].some(hasContractMarker)).length;
     const countContractCategory = category => contractStatusRows.filter(item =>
         getContractStatusCategory(item) === category
     ).length;
@@ -111,7 +128,7 @@ function processData(prospectData, salesData) {
     const inProgress = currentDashboardMetrics.prospectStatusRows.inProgress.length;
 
     const conversionWins = won
-    const conversionLosses = lost
+    const conversionLosses = currentDashboardMetrics.prospectStatusRows.lost.length
     const conversionOutcomeCount = conversionWins + conversionLosses
     const conversion =
         conversionOutcomeCount > 0
@@ -164,6 +181,7 @@ function processData(prospectData, salesData) {
     updateKPIs({
         total: totalProspects,
         validProspects,
+        totalContracts,
         prospectsDailyAverage,
         activationsDailyAverage,
         won,
@@ -173,7 +191,7 @@ function processData(prospectData, salesData) {
         conversionWins,
         conversionLosses,
         adjustedConversion,
-        aborted: currentDashboardMetrics.prospectStatusRows.aborted.length,
+        aborted,
         noViability,
         generalLosses,
         inProgress,
@@ -216,7 +234,7 @@ function processData(prospectData, salesData) {
     if (typeof createSalesPerDayChart === "function") {
         const resultChartRows = [
             ...wonRows,
-            ...currentDashboardMetrics.prospectStatusRows.lost,
+            ...treatedLostRows,
             ...currentDashboardMetrics.prospectStatusRows.noViability
         ];
 
@@ -1182,7 +1200,8 @@ function logDashboardAudit(filteredRows, prospectsRows, isNewProspect, metrics =
         !STATUS.won.includes(normalize(item[COLUMN_MAP.status]))
     );
 
-    const lostRows = metrics?.prospectStatusRows.lost || [];
+    const lostRows = (metrics?.prospectStatusRows.lost || [])
+        .filter(isTreatedLossProspect);
     const noViabilityRows = metrics?.prospectStatusRows.noViability || [];
     const inProgressRows = metrics?.prospectStatusRows.inProgress || [];
     const activationRowsWithReceived = uniqueActivationRows.filter(item =>
@@ -1728,7 +1747,11 @@ function getRowsByDrilldownType(type) {
     // Prospects-related drilldowns should use the registration-based dataset
     if (type === "prospects") return currentDashboardMetrics?.prospects || prospectRows;
     if (type === "generalLosses") return prospectRows.filter(isGeneralLossProspect);
-    if (["inProgress", "lost", "aborted", "noViability"].includes(type)) {
+    if (type === "lost") {
+        return (currentDashboardMetrics?.prospectStatusRows.lost || [])
+            .filter(isTreatedLossProspect);
+    }
+    if (["inProgress", "aborted", "noViability"].includes(type)) {
         return currentDashboardMetrics?.prospectStatusRows[type] || [];
     }
     if (type === "inactive") {
