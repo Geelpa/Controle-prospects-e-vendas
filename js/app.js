@@ -778,6 +778,22 @@ function getRankingContractDurationMonths(item, referenceDate) {
     return (endDate - activationDate) / (1000 * 60 * 60 * 24 * 30.4375);
 }
 
+function createRankingGroupEntry(label) {
+    return {
+        label,
+        won: 0,
+        lost: 0,
+        revenue: 0,
+        received: 0,
+        activationTax: 0,
+        totalCollected: 0,
+        durationMonths: 0,
+        durationCount: 0,
+        cancelled: 0,
+        months: new Set()
+    };
+}
+
 function isRankingContractPenalty(item) {
     const contractStatus = normalize(String(item?.[COLUMN_MAP.statusContrato] || ""));
     return ["cancelled", "withdrawn"].includes(getContractStatusCategory(item)) ||
@@ -798,19 +814,7 @@ function getRankingGroupMetrics(rows, columnName, referenceDate = new Date(), in
         if (!key || key === "undefined") return;
 
         if (!grouped.has(key)) {
-            grouped.set(key, {
-                label,
-                won: 0,
-                lost: 0,
-                revenue: 0,
-                received: 0,
-                activationTax: 0,
-                totalCollected: 0,
-                durationMonths: 0,
-                durationCount: 0,
-                cancelled: 0,
-                months: new Set()
-            });
+            grouped.set(key, createRankingGroupEntry(label));
         }
 
         const entry = grouped.get(key);
@@ -843,6 +847,35 @@ function getRankingGroupMetrics(rows, columnName, referenceDate = new Date(), in
     return Array.from(grouped.values());
 }
 
+function getRankingProspectSellerLabel(item) {
+    const seller = getProspectSellerValue(item) || getSellerValue(item);
+    return resolveSellerDisplayName(seller) || seller || "Sem vendedor";
+}
+
+function getSellerRankingGroupMetrics(rows, prospects) {
+    const grouped = new Map();
+    getRankingGroupMetrics(rows, COLUMN_MAP.vendedor).forEach(entry => {
+        entry.validProspects = 0;
+        grouped.set(normalize(entry.label), entry);
+    });
+
+    (prospects || []).filter(isValidProspect).forEach(item => {
+        const label = getRankingProspectSellerLabel(item);
+        const key = normalize(label);
+        if (!key || key === "undefined") return;
+
+        if (!grouped.has(key)) {
+            const entry = createRankingGroupEntry(label);
+            entry.validProspects = 0;
+            grouped.set(key, entry);
+        }
+
+        grouped.get(key).validProspects++;
+    });
+
+    return Array.from(grouped.values());
+}
+
 function getRankingConversion(won, lost, globalConversion) {
     const total = won + lost;
     if (!total) return 0;
@@ -851,8 +884,16 @@ function getRankingConversion(won, lost, globalConversion) {
     return ((won + globalConversion * 5) / (total + 5)) * 100;
 }
 
+function getSellerRankingConversion(entry) {
+    return entry.validProspects > 0
+        ? (entry.won / entry.validProspects) * 100
+        : null;
+}
+
 function getRankingScore(entry, options) {
-    const conversion = getRankingConversion(entry.won, entry.lost, options.globalConversion);
+    const conversion = options.type === "seller"
+        ? (getSellerRankingConversion(entry) || 0)
+        : getRankingConversion(entry.won, entry.lost, options.globalConversion);
     const volume = options.maxWon ? entry.won / options.maxWon : 0;
     const consistency = options.totalMonths
         ? entry.months.size / options.totalMonths
@@ -888,22 +929,19 @@ function getRankingScore(entry, options) {
 }
 
 function enrichRankingEntries(entries, options) {
-    const totalCancellations = entries.reduce((total, entry) => total + entry.cancelled, 0);
-
     return entries.map(entry => ({
         ...entry,
-        conversion: getRankingConversion(entry.won, entry.lost, options.globalConversion),
+        conversion: options.type === "seller"
+            ? getSellerRankingConversion(entry)
+            : getRankingConversion(entry.won, entry.lost, options.globalConversion),
         score: getRankingScore(entry, options),
         averageTicket: entry.won ? entry.revenue / entry.won : 0,
         averageReceived: entry.won ? entry.received / entry.won : 0,
         averageCollected: entry.won ? entry.totalCollected / entry.won : 0,
         averageDuration: entry.durationCount ? entry.durationMonths / entry.durationCount : 0,
-        cancellationRate: entry.won + entry.cancelled > 0
-            ? (entry.cancelled / (entry.won + entry.cancelled)) * 100
-            : 0,
-        cancellationShare: totalCancellations > 0
-            ? (entry.cancelled / totalCancellations) * 100
-            : 0
+        cancellationRate: entry.won > 0
+            ? (entry.cancelled / entry.won) * 100
+            : null
     }));
 }
 
@@ -925,15 +963,29 @@ function formatRankingMoney(value) {
     });
 }
 
+function formatRankingCancellations(entry) {
+    const countLabel = `${entry.cancelled} ${entry.cancelled === 1 ? "cancelado" : "cancelados"}`;
+    const rateLabel = entry.cancellationRate === null
+        ? "sem vendas para calcular"
+        : `${entry.cancellationRate.toFixed(1).replace(".", ",")}% das vendas`;
+    return `${countLabel} (${rateLabel})`;
+}
+
+function formatRankingConversionValue(entry) {
+    return entry.conversion === null
+        ? "--"
+        : `${entry.conversion.toFixed(1).replace(".", ",")}%`;
+}
+
 function formatRankingConversion(entry, includeRevenue = false) {
     const details = [
-        `${entry.conversion.toFixed(1).replace(".", ",")}% conversão ajustada`,
+        `${formatRankingConversionValue(entry)} conversão`,
         `${entry.won} ativações`,
         `nota ${(entry.score * 100).toFixed(0)}`
     ];
 
     if (entry.cancelled > 0) {
-        details.push(`${entry.cancellationShare.toFixed(1).replace(".", ",")}% dos cancelamentos`);
+        details.push(formatRankingCancellations(entry));
     }
 
     if (includeRevenue && entry.revenue > 0) {
@@ -972,12 +1024,13 @@ function updateTopRanking(metrics, sellerRows) {
         ? acquisitionWon / (acquisitionWon + acquisitionLost)
         : 0;
 
-    const sellerEntries = getRankingGroupMetrics(allRankingRows, COLUMN_MAP.vendedor);
+    const sellerEntries = getSellerRankingGroupMetrics(allRankingRows, metrics.prospects);
     const sellerOptions = {
         type: "seller",
         globalConversion,
         totalMonths,
         totalRows: allRankingRows.length,
+        minimumWon: 1,
         maxWon: Math.max(...sellerEntries.map(entry => entry.won), 0),
         maxRevenue: Math.max(...sellerEntries.map(entry => entry.revenue), 0),
         maxReceived: Math.max(...sellerEntries.map(entry => entry.received), 0)
@@ -1036,7 +1089,7 @@ function updateTopRanking(metrics, sellerRows) {
 
     document.getElementById("topSellerName").textContent = topSeller?.label || "Sem dados";
     document.getElementById("topSellerDetail").textContent = topSeller
-        ? `${topSeller.won} ${topSeller.won === 1 ? "venda" : "vendas"} • nota ${(topSeller.score * 100).toFixed(0)} • ${formatRankingMoney(topSeller.revenue)}${topSeller.cancelled ? ` • ${topSeller.cancellationShare.toFixed(1).replace(".", ",")}% dos cancelamentos` : ""}`
+        ? `${topSeller.won} ${topSeller.won === 1 ? "venda" : "vendas"} • nota ${(topSeller.score * 100).toFixed(0)} • ${formatRankingMoney(topSeller.revenue)}${topSeller.cancelled ? ` • ${formatRankingCancellations(topSeller)}` : ""}`
         : "Sem vendas no período";
 
     document.getElementById("topCampaignName").textContent = topCampaign?.label || "Sem campanha elegível";
@@ -1060,7 +1113,7 @@ function getRankingViewConfig(category) {
     return {
         seller: {
             title: "Ranking de vendedores",
-            subtitle: "Volume, conversao, receita, consistencia e qualidade"
+            subtitle: "Volume, conversão, receita, consistência e qualidade"
         },
         campaign: {
             title: "Ranking de campanhas",
@@ -1088,12 +1141,12 @@ function getRankingSortHeaders(category) {
             ["label", "Plano"], ["won", "Ativacoes"],
             ["received", "Recebido"], ["activationTax", "Taxa paga"],
             ["totalCollected", "Total + taxa"], ["averageCollected", "Total/ativacao"],
-            ["averageDuration", "Permanencia media"], ["cancelled", "Cancelamentos"], ["score", "Nota"]
+            ["averageDuration", "Permanencia media"], ["cancelled", "Cancelados (% das vendas)"], ["score", "Nota"]
         ]
         : [
-            ["label", "Nome"], ["won", "Ativacoes"], ["conversion", "Conversao ajustada"],
+            ["label", "Nome"], ["won", "Ativacoes"], ["conversion", "Conversão"],
             ["received", "Valor recebido total"], ["averageReceived", "Recebido/ativacao"],
-            ["averageTicket", "Ticket medio"], ["cancelled", "Cancelamentos"], ["score", "Nota"]
+            ["averageTicket", "Ticket medio"], ["cancelled", "Cancelados (% das vendas)"], ["score", "Nota"]
         ];
 }
 
@@ -1158,12 +1211,12 @@ function renderRankingDetail(category = activeRankingCategory) {
             <td>${rankingPositionByEntry.get(entry) || index + 1}o</td>
             <td class="font-semibold text-[#fff4e5]">${entry.label}</td>
             <td>${entry.won}</td>
-            ${category === "plan" ? "" : `<td>${entry.conversion.toFixed(1).replace(".", ",")}%</td>`}
+            ${category === "plan" ? "" : `<td>${formatRankingConversionValue(entry)}</td>`}
             <td>${formatRankingMoney(entry.received)}</td>
             ${category === "plan" ? `<td>${formatRankingMoney(entry.activationTax)}</td><td>${formatRankingMoney(entry.totalCollected)}</td><td>${formatRankingMoney(entry.averageCollected)}</td>` : `<td>${formatRankingMoney(entry.averageReceived)}</td>`}
             ${category === "plan" ? "" : `<td>${formatRankingMoney(entry.averageTicket)}</td>`}
             ${category === "plan" ? `<td>${entry.averageDuration.toFixed(1).replace(".", ",")} meses</td>` : ""}
-            <td>${entry.cancelled} (${entry.cancellationShare.toFixed(1).replace(".", ",")}% dos cancelamentos)</td>
+            <td>${formatRankingCancellations(entry)}</td>
             <td class="font-semibold text-[#e7b77d]">${(entry.score * 100).toFixed(0)}</td>
         `;
         body.appendChild(row);
