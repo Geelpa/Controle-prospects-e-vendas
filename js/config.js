@@ -146,5 +146,6 @@ let originalData = []
 let plansChart
 let channelsChart
 let campaignsChart
-let lossReasonsChart
+let treatedLossReasonsChart
+let invalidLossReasonsChart
 let salesPerDayChart

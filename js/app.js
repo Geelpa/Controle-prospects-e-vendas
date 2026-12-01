@@ -228,7 +228,9 @@ function processData(prospectData, salesData) {
     updateTopRanking(currentDashboardMetrics, chartDataWithCorrectSellers);
 
     // Gráficos de vendedores, planos e instalações contam as mesmas vendas do ranking.
-    if (typeof createSellersChart === "function") createSellersChart(chartDataWithCorrectSellers);
+    if (typeof createSellersChart === "function") {
+        createSellersChart(chartDataWithCorrectSellers, currentDashboardMetrics.prospects);
+    }
     if (typeof createPlansChart === "function") createPlansChart(chartDataWithCorrectSellers);
     if (typeof createInstallationChart === "function") createInstallationChart(chartDataWithCorrectSellers);
     if (typeof createSalesPerDayChart === "function") {
@@ -243,13 +245,9 @@ function processData(prospectData, salesData) {
 
     // Canal e campanha usam a mesma base de aquisição do ranking; perdas preservam a base anterior.
     const acquisitionChartRows = currentDashboardMetrics.rankingRows;
-    const statusChartRows = [
-        ...(salesData || []),
-        ...prospectsData
-    ];
     if (typeof createChannelsChart === "function") createChannelsChart(acquisitionChartRows);
     if (typeof createCampaignsChart === "function") createCampaignsChart(acquisitionChartRows);
-    if (typeof createLossReasonsChart === "function") createLossReasonsChart(statusChartRows);
+    if (typeof createLossReasonsChart === "function") createLossReasonsChart(prospectsData);
 }
 
 document.querySelectorAll("[data-page-tab]").forEach(button => {
@@ -319,7 +317,8 @@ function getChartForCopy(chartKey) {
         sellers: sellersChart,
         channels: channelsChart,
         campaigns: campaignsChart,
-        lossReasons: lossReasonsChart,
+        treatedLossReasons: treatedLossReasonsChart,
+        invalidLossReasons: invalidLossReasonsChart,
         salesPerDay: salesPerDayChart,
         installation: installationChart
     }
@@ -411,14 +410,35 @@ function getChartSummary(chartKey) {
                 (sum, entry) => sum + (Number(entry.exempt) || 0),
                 0
             )
-            lines.push(`Total: ${formatChartSummaryValue(paidTotal + exemptTotal)}`)
+            const nonClosedTotal = summaryEntries.reduce(
+                (sum, entry) => sum + (Number(entry.notClosed) || 0),
+                0
+            )
+            const invalidProspectsTotal = summaryEntries.reduce(
+                (sum, entry) => sum + (Number(entry.invalidProspects) || 0),
+                0
+            )
+            const total = paidTotal + exemptTotal + nonClosedTotal + invalidProspectsTotal
+            lines.push(`Total: ${formatChartSummaryValue(total)}`)
             lines.push(`- Taxa paga: ${formatChartSummaryValue(paidTotal)}`)
             lines.push(`- Taxa isenta: ${formatChartSummaryValue(exemptTotal)}`)
+            if ("notClosed" in summaryEntries[0]) {
+                lines.push(`- Prospects válidos não fechados: ${formatChartSummaryValue(nonClosedTotal)}`)
+            }
+            if ("invalidProspects" in summaryEntries[0]) {
+                lines.push(`- Prospects inválidos: ${formatChartSummaryValue(invalidProspectsTotal)}`)
+            }
             lines.push("Detalhamento:")
             summaryEntries.forEach(entry => {
                 lines.push(
                     `${entry.label}: Taxa paga ${formatChartSummaryValue(entry.paid)} | ` +
-                    `Taxa isenta ${formatChartSummaryValue(entry.exempt)} | ` +
+                    `Taxa isenta ${formatChartSummaryValue(entry.exempt)}` +
+                    ("notClosed" in entry
+                        ? ` | Prospects válidos não fechados ${formatChartSummaryValue(entry.notClosed)}`
+                        : "") +
+                    ("invalidProspects" in entry
+                        ? ` | Prospects inválidos ${formatChartSummaryValue(entry.invalidProspects)}`
+                        : "") + " | " +
                     `Total: ${formatChartSummaryValue(entry.total)}`
                 )
             })
@@ -852,28 +872,43 @@ function getRankingProspectSellerLabel(item) {
     return resolveSellerDisplayName(seller) || seller || "Sem vendedor";
 }
 
+function isExcludedRankingSeller(label) {
+    const normalizedLabel = String(label || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .trim()
+        .toLowerCase();
+
+    return normalizedLabel === "leo" || normalizedLabel === "sem vendedor";
+}
+
 function getSellerRankingGroupMetrics(rows, prospects) {
     const grouped = new Map();
     getRankingGroupMetrics(rows, COLUMN_MAP.vendedor).forEach(entry => {
+        entry.prospects = 0;
         entry.validProspects = 0;
         grouped.set(normalize(entry.label), entry);
     });
 
-    (prospects || []).filter(isValidProspect).forEach(item => {
+    (prospects || []).forEach(item => {
         const label = getRankingProspectSellerLabel(item);
         const key = normalize(label);
         if (!key || key === "undefined") return;
 
         if (!grouped.has(key)) {
             const entry = createRankingGroupEntry(label);
+            entry.prospects = 0;
             entry.validProspects = 0;
             grouped.set(key, entry);
         }
 
-        grouped.get(key).validProspects++;
+        const entry = grouped.get(key);
+        entry.prospects++;
+        if (isValidProspect(item)) entry.validProspects++;
     });
 
-    return Array.from(grouped.values());
+    return Array.from(grouped.values())
+        .filter(entry => !isExcludedRankingSeller(entry.label));
 }
 
 function getRankingConversion(won, lost, globalConversion) {
@@ -884,28 +919,32 @@ function getRankingConversion(won, lost, globalConversion) {
     return ((won + globalConversion * 5) / (total + 5)) * 100;
 }
 
-function getSellerRankingConversion(entry) {
-    return entry.validProspects > 0
-        ? (entry.won / entry.validProspects) * 100
-        : null;
+function getSellerRankingConversion(entry, globalConversion = 0) {
+    if (entry.validProspects <= 0) return null;
+
+    const losses = Math.max(0, entry.validProspects - entry.won);
+    return Math.min(100, getRankingConversion(entry.won, losses, globalConversion));
+}
+
+function getRankingReversalRate(entry) {
+    const totalOutcomes = entry.won + entry.cancelled;
+    return totalOutcomes > 0 ? entry.cancelled / totalOutcomes : 0;
 }
 
 function getRankingScore(entry, options) {
     const conversion = options.type === "seller"
-        ? (getSellerRankingConversion(entry) || 0)
+        ? (getSellerRankingConversion(entry, options.globalConversion) || 0)
         : getRankingConversion(entry.won, entry.lost, options.globalConversion);
     const volume = options.maxWon ? entry.won / options.maxWon : 0;
     const consistency = options.totalMonths
         ? entry.months.size / options.totalMonths
         : 0;
-    const cancellationRate = entry.won + entry.cancelled > 0
-        ? entry.cancelled / (entry.won + entry.cancelled)
-        : 0;
+    const cancellationRate = getRankingReversalRate(entry);
     const received = options.maxReceived ? entry.received / options.maxReceived : 0;
 
     if (options.type === "seller") {
         const revenue = options.maxRevenue ? entry.revenue / options.maxRevenue : 0;
-        return conversion / 100 * 0.25 + volume * 0.35 + revenue * 0.15 + received * 0.05 + consistency * 0.1 - cancellationRate * 0.1;
+        return conversion / 100 * 0.2 + volume * 0.6 + revenue * 0.1 + received * 0.05 + consistency * 0.05 - cancellationRate * 0.1;
     }
 
     if (options.type === "plan") {
@@ -932,15 +971,15 @@ function enrichRankingEntries(entries, options) {
     return entries.map(entry => ({
         ...entry,
         conversion: options.type === "seller"
-            ? getSellerRankingConversion(entry)
+            ? getSellerRankingConversion(entry, options.globalConversion)
             : getRankingConversion(entry.won, entry.lost, options.globalConversion),
         score: getRankingScore(entry, options),
         averageTicket: entry.won ? entry.revenue / entry.won : 0,
         averageReceived: entry.won ? entry.received / entry.won : 0,
         averageCollected: entry.won ? entry.totalCollected / entry.won : 0,
         averageDuration: entry.durationCount ? entry.durationMonths / entry.durationCount : 0,
-        cancellationRate: entry.won > 0
-            ? (entry.cancelled / entry.won) * 100
+        cancellationRate: entry.won + entry.cancelled > 0
+            ? getRankingReversalRate(entry) * 100
             : null
     }));
 }
@@ -966,8 +1005,8 @@ function formatRankingMoney(value) {
 function formatRankingCancellations(entry) {
     const countLabel = `${entry.cancelled} ${entry.cancelled === 1 ? "cancelado" : "cancelados"}`;
     const rateLabel = entry.cancellationRate === null
-        ? "sem vendas para calcular"
-        : `${entry.cancellationRate.toFixed(1).replace(".", ",")}% das vendas`;
+        ? "sem dados para calcular"
+        : `${entry.cancellationRate.toFixed(1).replace(".", ",")}% do total analisado`;
     return `${countLabel} (${rateLabel})`;
 }
 
@@ -1113,7 +1152,7 @@ function getRankingViewConfig(category) {
     return {
         seller: {
             title: "Ranking de vendedores",
-            subtitle: "Volume, conversão, receita, consistência e qualidade"
+            subtitle: "Ativações (60%), prospecções, conversão (20%), receita, recebimentos, consistência e cancelados"
         },
         campaign: {
             title: "Ranking de campanhas",
@@ -1138,15 +1177,17 @@ function getRankingSortValue(entry, field) {
 function getRankingSortHeaders(category) {
     return category === "plan"
         ? [
-            ["label", "Plano"], ["won", "Ativacoes"],
+            ["label", "Plano"], ["won", "Ativações"],
             ["received", "Recebido"], ["activationTax", "Taxa paga"],
             ["totalCollected", "Total + taxa"], ["averageCollected", "Total/ativacao"],
-            ["averageDuration", "Permanencia media"], ["cancelled", "Cancelados (% das vendas)"], ["score", "Nota"]
+            ["averageDuration", "Permanencia media"], ["cancelled", "Cancelados (% do total analisado)"], ["score", "Nota"]
         ]
         : [
-            ["label", "Nome"], ["won", "Ativacoes"], ["conversion", "Conversão"],
+            ["label", "Nome"], ["won", "Ativações"],
+            ...(category === "seller" ? [["prospects", "Prospecções"]] : []),
+            ["conversion", "Conversão"],
             ["received", "Valor recebido total"], ["averageReceived", "Recebido/ativacao"],
-            ["averageTicket", "Ticket medio"], ["cancelled", "Cancelados (% das vendas)"], ["score", "Nota"]
+            ["averageTicket", "Ticket medio"], ["cancelled", "Cancelados (% do total analisado)"], ["score", "Nota"]
         ];
 }
 
@@ -1211,6 +1252,7 @@ function renderRankingDetail(category = activeRankingCategory) {
             <td>${rankingPositionByEntry.get(entry) || index + 1}o</td>
             <td class="font-semibold text-[#fff4e5]">${entry.label}</td>
             <td>${entry.won}</td>
+            ${category === "seller" ? `<td>${entry.prospects}</td>` : ""}
             ${category === "plan" ? "" : `<td>${formatRankingConversionValue(entry)}</td>`}
             <td>${formatRankingMoney(entry.received)}</td>
             ${category === "plan" ? `<td>${formatRankingMoney(entry.activationTax)}</td><td>${formatRankingMoney(entry.totalCollected)}</td><td>${formatRankingMoney(entry.averageCollected)}</td>` : `<td>${formatRankingMoney(entry.averageReceived)}</td>`}

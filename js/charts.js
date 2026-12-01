@@ -4,7 +4,8 @@ const CHART_COLORS = {
     emerald: "#26ad14", // brighter to contrast on dark background (used for 'vencemos')
     amber: "#C68642",  // toffee (accent)
     rose: "#a02c18",   // warmer red-brown for contrast (dataset)
-    gray: "#8a8f98",   // gray for prospects without viability
+    gray: "#8a8f98",   // gray for valid prospects without a sale
+    grayDark: "#555b64", // darker gray for invalid prospects
     violet: "#73503C", // brownish-violet for subtle contrast
     slate: "#4A2F2B",  // dark slate brown (borders)
     grid: "#efe6df",   // light beige background/grid
@@ -575,6 +576,31 @@ function getChartDisplayValue(item, columnName) {
     return key || "Sem registro"
 }
 
+function getChannelChartDisplayValue(item) {
+    const channel = getChartDisplayValue(item, COLUMN_MAP.canal)
+    const normalizedChannel = String(channel)
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .trim()
+
+    return ["facebook", "instagram"].includes(normalizedChannel)
+        ? "Redes Sociais"
+        : channel
+}
+
+function isOwnershipTransferChartRow(item) {
+    const isOwnershipTransfer = value => String(value || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, " ")
+        .trim() === "troca de titularidade"
+
+    return isOwnershipTransfer(item?.[COLUMN_MAP.canal]) ||
+        isOwnershipTransfer(item?.[COLUMN_MAP.campanha])
+}
+
 function getChartDedupKey(item) {
     if (typeof isWon === "function" && isWon(item) && typeof getWinDedupKey === "function") {
         return getWinDedupKey(item)
@@ -634,7 +660,10 @@ function rowsMatchingChartValue(data, columnName, label, rowFilter) {
             return false
         }
 
-        return normalize(getChartDisplayValue(item, columnName)) === normalize(label)
+        const displayValue = columnName === COLUMN_MAP.canal
+            ? getChannelChartDisplayValue(item)
+            : getChartDisplayValue(item, columnName)
+        return normalize(displayValue) === normalize(label)
     })
 }
 
@@ -649,9 +678,9 @@ function isWonStatus(item) {
 }
 
 function isLostStatus(item) {
-    return STATUS.lost.includes(
-        normalize(item[COLUMN_MAP.status])
-    )
+    return typeof getProspectStatusCategory === "function"
+        ? getProspectStatusCategory(item) === "lost"
+        : STATUS.lost.includes(normalize(item[COLUMN_MAP.status]))
 }
 
 function isNoViabilityStatus(item) {
@@ -670,7 +699,9 @@ function getSplitStatusEntries(data, columnName) {
     data.forEach(item => {
         if (!isWonStatus(item) && !isLossStatus(item)) return
 
-        const rawLabel = getChartDisplayValue(item, columnName) || ""
+        const rawLabel = columnName === COLUMN_MAP.canal
+            ? getChannelChartDisplayValue(item)
+            : getChartDisplayValue(item, columnName)
         const normalizedLabel = normalize(rawLabel)
 
         if (!normalizedLabel || normalizedLabel === "undefined") return
@@ -756,7 +787,62 @@ function getTaxStatusEntries(data, columnName) {
         )
 }
 
-function createTaxStatusBarChart(canvasId, entries, columnName, data, colors) {
+function getSellerProspectChartLabel(item) {
+    const seller = getProspectSellerValue(item) || getSellerValue(item)
+    return resolveSellerDisplayName(seller) || seller || "Sem vendedor"
+}
+
+function getSellerChartEntries(activations, nonClosedProspects, invalidProspects) {
+    const grouped = new Map()
+    getTaxStatusEntries(activations, COLUMN_MAP.vendedor).forEach(entry => {
+        grouped.set(normalize(entry.label), {
+            ...entry,
+            notClosed: 0,
+            invalidProspects: 0
+        })
+    })
+
+    const addProspects = (rows, countKey) => {
+        rows.forEach(item => {
+            const label = getSellerProspectChartLabel(item)
+            const key = normalize(label)
+            if (!key || key === "undefined") return
+
+            if (!grouped.has(key)) {
+                grouped.set(key, {
+                    label,
+                    paid: 0,
+                    exempt: 0,
+                    notClosed: 0,
+                    invalidProspects: 0,
+                    total: 0
+                })
+            }
+
+            const entry = grouped.get(key)
+            entry[countKey]++
+            entry.total++
+        })
+    }
+
+    addProspects(nonClosedProspects, "notClosed")
+    addProspects(invalidProspects, "invalidProspects")
+
+    return [...grouped.values()].sort((first, second) =>
+        second.total - first.total ||
+        first.label.localeCompare(second.label, "pt-BR")
+    )
+}
+
+function createTaxStatusBarChart(
+    canvasId,
+    entries,
+    columnName,
+    data,
+    colors,
+    nonClosedProspects = null,
+    invalidProspects = null
+) {
     const maxTotal = Math.max(...entries.map(entry => entry.total), 0)
     const options = horizontalBarOptions()
 
@@ -811,6 +897,22 @@ function createTaxStatusBarChart(canvasId, entries, columnName, data, colors) {
         const entry = entries[element.index]
         if (!entry) return
 
+        const prospectRows = element.datasetIndex === 2
+            ? nonClosedProspects
+            : element.datasetIndex === 3
+                ? invalidProspects
+                : null
+        if (Array.isArray(prospectRows)) {
+            const rows = prospectRows.filter(item =>
+                normalize(getSellerProspectChartLabel(item)) === normalize(entry.label)
+            )
+            const prospectGroup = element.datasetIndex === 2
+                ? "Prospects válidos não fechados"
+                : "Prospects inválidos"
+            openChartRows(`Vendedor: ${entry.label} - ${prospectGroup}`, rows)
+            return
+        }
+
         const isPaid = element.datasetIndex === 0
         const rows = rowsMatchingChartValue(
             data,
@@ -828,28 +930,50 @@ function createTaxStatusBarChart(canvasId, entries, columnName, data, colors) {
             elements.length ? "pointer" : "default"
     }
 
+    const datasets = [
+        {
+            label: "Taxa paga",
+            data: entries.map(entry => entry.paid),
+            backgroundColor: colors.paid,
+            barPercentage: 0.64,
+            categoryPercentage: 0.76
+        },
+        {
+            label: "Taxa isenta",
+            data: entries.map(entry => entry.exempt),
+            backgroundColor: colors.exempt,
+            barPercentage: 0.64,
+            categoryPercentage: 0.76
+        }
+    ]
+
+    if (Array.isArray(nonClosedProspects)) {
+        datasets.push({
+            label: "Prospects válidos não fechados",
+            data: entries.map(entry => entry.notClosed),
+            backgroundColor: CHART_COLORS.gray,
+            barPercentage: 0.64,
+            categoryPercentage: 0.76
+        })
+    }
+
+    if (Array.isArray(invalidProspects)) {
+        datasets.push({
+            label: "Prospects inválidos",
+            data: entries.map(entry => entry.invalidProspects),
+            backgroundColor: CHART_COLORS.grayDark,
+            barPercentage: 0.64,
+            categoryPercentage: 0.76
+        })
+    }
+
     return new Chart(
         document.getElementById(canvasId),
         {
             type: "bar",
             data: {
                 labels: entries.map(entry => wrapLabel(entry.label)),
-                datasets: [
-                    {
-                        label: "Taxa paga",
-                        data: entries.map(entry => entry.paid),
-                        backgroundColor: colors.paid,
-                        barPercentage: 0.64,
-                        categoryPercentage: 0.76
-                    },
-                    {
-                        label: "Taxa isenta",
-                        data: entries.map(entry => entry.exempt),
-                        backgroundColor: colors.exempt,
-                        barPercentage: 0.64,
-                        categoryPercentage: 0.76
-                    }
-                ]
+                datasets
             },
             options,
             plugins: [emptyStatePlugin, stackedBarValueLabelsPlugin]
@@ -1125,6 +1249,7 @@ function createChannelsChart(data) {
     const uniqueData = getDeduplicatedChartRows(data)
 
     const filteredData = getAcquisitionRankingRows(uniqueData)
+        .filter(item => !isOwnershipTransferChartRow(item))
 
     const allEntries =
         getSplitStatusEntries(filteredData, COLUMN_MAP.canal)
@@ -1160,6 +1285,7 @@ function createCampaignsChart(data) {
     destroyChart(campaignsChart)
 
     const uniqueData = getCampaignRankingRows(getDeduplicatedChartRows(data))
+        .filter(item => !isOwnershipTransferChartRow(item))
     const allEntries =
         getSplitStatusEntries(uniqueData, COLUMN_MAP.campanha)
 
@@ -1191,45 +1317,63 @@ function createCampaignsChart(data) {
 
 function createLossReasonsChart(data) {
 
-    destroyChart(lossReasonsChart)
+    destroyChart(treatedLossReasonsChart)
+    destroyChart(invalidLossReasonsChart)
 
-    const uniqueData = getDeduplicatedChartRows(data)
-    const lostOnly = uniqueData.filter(isLossStatus)
+    const lossRows = getDeduplicatedChartRows(data).filter(isGeneralLossProspect)
+    const treatedLossRows = lossRows.filter(isTreatedLossProspect)
+    const invalidLossRows = lossRows.filter(item => !isValidProspect(item))
+
+    treatedLossReasonsChart = createLossReasonChart(
+        "treatedLossReasons",
+        "Perdemos tratados",
+        treatedLossRows,
+        CHART_COLORS.rose,
+        data
+    )
+    invalidLossReasonsChart = createLossReasonChart(
+        "invalidLossReasons",
+        "Perdemos inválidos",
+        invalidLossRows,
+        CHART_COLORS.grayDark,
+        data
+    )
+}
+
+function createLossReasonChart(chartKey, chartLabel, rows, color, sourceData) {
     const grouped = Object.create(null)
-    lostOnly.forEach(item => {
+    rows.forEach(item => {
         const reason = getLossReason(item)
         grouped[reason] = (grouped[reason] || 0) + 1
     })
     const allEntries = getTopEntries(grouped, Infinity)
+    const cardId = `${chartKey}ChartCard`
 
-    if (!hasComparisonData(allEntries)) {
-        toggleChartCard("lossReasonsChartCard", false)
-        return
-    }
-
-    toggleChartCard("lossReasonsChartCard", true)
+    toggleChartCard(cardId, allEntries.length > 0)
+    if (!allEntries.length) return null
 
     const entries = getChartEntriesWithExpansion(
-        "lossReasons",
+        chartKey,
         allEntries,
         8,
-        "lossReasonsChartContainer",
-        () => createLossReasonsChart(data)
+        `${chartKey}ChartContainer`,
+        () => createLossReasonsChart(sourceData)
     )
 
-    lossReasonsChart = createHorizontalBarChart(
-        "lossReasonsChart",
-        "Perdas",
+    const chart = createHorizontalBarChart(
+        `${chartKey}Chart`,
+        chartLabel,
         entries,
-        CHART_COLORS.rose,
+        color,
         label => openChartRows(
-            `Motivo de perda: ${label}`,
-            lostOnly.filter(item =>
+            `${chartLabel}: ${label}`,
+            rows.filter(item =>
                 normalize(getLossReason(item)) === normalize(label)
             )
         )
     )
-    lossReasonsChart.summaryEntries = allEntries
+    chart.summaryEntries = allEntries
+    return chart
 }
 
 function getLossReason(item) {
@@ -1808,7 +1952,7 @@ function createSalesPerDayChart(data, prospectRows = [], metrics = currentDashbo
     )
 }
 
-function createSellersChart(data) {
+function createSellersChart(data, prospects = []) {
 
     destroyChart(sellersChart)
 
@@ -1831,7 +1975,17 @@ function createSellersChart(data) {
     }
 
     const taxEligibleRows = data.filter(item => isWon(item))
-    const allEntries = getTaxStatusEntries(taxEligibleRows, COLUMN_MAP.vendedor)
+    const nonClosedProspects = (prospects || []).filter(item =>
+        !isWon(item) && isValidProspect(item)
+    )
+    const invalidProspects = (prospects || []).filter(item =>
+        !isWon(item) && !isValidProspect(item)
+    )
+    const allEntries = getSellerChartEntries(
+        taxEligibleRows,
+        nonClosedProspects,
+        invalidProspects
+    )
 
     if (!allEntries.length) {
         toggleChartCard("sellersChartCard", false)
@@ -1845,7 +1999,7 @@ function createSellersChart(data) {
         allEntries,
         8,
         "sellersChartContainer",
-        () => createSellersChart(data)
+        () => createSellersChart(data, prospects)
     )
 
     sellersChart = createTaxStatusBarChart(
@@ -1856,7 +2010,9 @@ function createSellersChart(data) {
         {
             paid: "#4ADE80",
             exempt: "#166534"
-        }
+        },
+        nonClosedProspects,
+        invalidProspects
     )
     sellersChart.summaryEntries = allEntries
 }

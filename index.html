@@ -1065,9 +1065,9 @@
                 <!-- VENDEDORES -->
                 <div id="sellersChartCard" class="bg-[#4b3528] border border-[#6b4f3f] rounded-lg p-4 shadow-sm">
                     <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-                        <h3 id="sellersChartHeading" class="text-sm font-semibold text-[#f3e2cc]">Ranking de Vendedores</h3>
+                        <h3 id="sellersChartHeading" class="text-sm font-semibold text-[#f3e2cc]">Ativações e prospects não fechados por vendedor</h3>
                         <div class="flex items-center gap-2">
-                            <button type="button" class="chart-copy-button" data-chart-copy="sellers" aria-label="Copiar resumo do gráfico Ranking de Vendedores">Copiar resumo</button>
+                            <button type="button" class="chart-copy-button" data-chart-copy="sellers" aria-label="Copiar resumo do gráfico de ativações e prospects não fechados por vendedor">Copiar resumo</button>
                             <span id="sellersChartCopyStatus" class="text-xs text-[#d6ad87]" role="status" aria-live="polite"></span>
                         </div>
                     </div>
@@ -1114,22 +1114,33 @@
 
                 </div>
 
-                <!-- MOTIVOS -->
-                <div id="lossReasonsChartCard" class="bg-[#4b3528] border border-[#6b4f3f] rounded-lg p-4 shadow-sm">
-
+                <!-- MOTIVOS DE PERDA -->
+                <div id="treatedLossReasonsChartCard" class="bg-[#4b3528] border border-[#6b4f3f] rounded-lg p-4 shadow-sm">
                     <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-                        <h3 id="lossReasonsChartHeading" class="text-sm font-semibold text-[#f3e2cc]">Motivos de Perda</h3>
+                        <h3 id="treatedLossReasonsChartHeading" class="text-sm font-semibold text-[#f3e2cc]">Motivos: perdemos tratados</h3>
                         <div class="flex items-center gap-2">
-                            <button type="button" class="chart-copy-button" data-chart-copy="lossReasons" aria-label="Copiar resumo do gráfico Motivos de Perda">Copiar resumo</button>
-                            <span id="lossReasonsChartCopyStatus" class="text-xs text-[#d6ad87]" role="status" aria-live="polite"></span>
+                            <button type="button" class="chart-copy-button" data-chart-copy="treatedLossReasons" aria-label="Copiar resumo dos motivos de perdas tratadas">Copiar resumo</button>
+                            <span id="treatedLossReasonsChartCopyStatus" class="text-xs text-[#d6ad87]" role="status" aria-live="polite"></span>
                         </div>
                     </div>
-
-                    <div id="lossReasonsChartContainer" class="h-[320px]">
-                        <canvas id="lossReasonsChart"></canvas>
+                    <div id="treatedLossReasonsChartContainer" class="h-[320px]">
+                        <canvas id="treatedLossReasonsChart"></canvas>
                     </div>
-                    <button id="lossReasonsChartShowMore" type="button" class="hidden mt-3 text-xs font-semibold" aria-controls="lossReasonsChartContainer" aria-expanded="false">Ver mais</button>
+                    <button id="treatedLossReasonsChartShowMore" type="button" class="hidden mt-3 text-xs font-semibold" aria-controls="treatedLossReasonsChartContainer" aria-expanded="false">Ver mais</button>
+                </div>
 
+                <div id="invalidLossReasonsChartCard" class="bg-[#4b3528] border border-[#6b4f3f] rounded-lg p-4 shadow-sm">
+                    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <h3 id="invalidLossReasonsChartHeading" class="text-sm font-semibold text-[#f3e2cc]">Motivos: perdemos inválidos</h3>
+                        <div class="flex items-center gap-2">
+                            <button type="button" class="chart-copy-button" data-chart-copy="invalidLossReasons" aria-label="Copiar resumo dos motivos de perdas inválidas">Copiar resumo</button>
+                            <span id="invalidLossReasonsChartCopyStatus" class="text-xs text-[#d6ad87]" role="status" aria-live="polite"></span>
+                        </div>
+                    </div>
+                    <div id="invalidLossReasonsChartContainer" class="h-[320px]">
+                        <canvas id="invalidLossReasonsChart"></canvas>
+                    </div>
+                    <button id="invalidLossReasonsChartShowMore" type="button" class="hidden mt-3 text-xs font-semibold" aria-controls="invalidLossReasonsChartContainer" aria-expanded="false">Ver mais</button>
                 </div>
 
                 <!-- VENDAS -->

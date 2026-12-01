@@ -81,11 +81,13 @@ function getProspectStatusCategory(item) {
     if (STATUS.aborted.includes(status)) return "aborted"
     if (STATUS.noViability.includes(status)) return "noViability"
     if (STATUS.inProgress.includes(status)) return "inProgress"
+    if (isKnownValidLossReason(item) || isInadequateProspect(item)) return "lost"
     return "other"
 }
 
 function getNormalizedLossReasons(item) {
     return [
+        item?.[COLUMN_MAP.status],
         item?.[COLUMN_MAP.descricao],
         item?.[COLUMN_MAP.motivoPerda]
     ].map(value => normalize(value)
@@ -94,6 +96,28 @@ function getNormalizedLossReasons(item) {
         .replace(/[–—−]/g, "-")
         .replace(/[^a-z0-9]+/g, " ")
         .trim())
+}
+
+const VALID_LOSS_REASON_VALUES = new Set([
+    "perdemos interacao",
+    "perdemos taxa",
+    "perdemos outros"
+])
+
+const INVALID_LOSS_REASON_VALUES = new Set([
+    "perdemos adequacao"
+])
+
+function isKnownValidLossReason(item) {
+    return getNormalizedLossReasons(item).some(reason =>
+        VALID_LOSS_REASON_VALUES.has(reason)
+    )
+}
+
+function isInadequateProspect(item) {
+    return getNormalizedLossReasons(item).some(reason =>
+        INVALID_LOSS_REASON_VALUES.has(reason)
+    )
 }
 
 function isNoStartProspect(item) {
@@ -113,20 +137,23 @@ function isDelinquentFormerClientProspect(item) {
 function isTreatedLossProspect(item) {
     return getProspectStatusCategory(item) === "lost" &&
         !isNoStartProspect(item) &&
-        !isDelinquentFormerClientProspect(item)
+        !isDelinquentFormerClientProspect(item) &&
+        !isInadequateProspect(item)
 }
 
 function isGeneralLossProspect(item) {
     const category = getProspectStatusCategory(item)
     return ["lost", "aborted", "noViability"].includes(category) ||
         isNoStartProspect(item) ||
-        isDelinquentFormerClientProspect(item)
+    isDelinquentFormerClientProspect(item) ||
+    isInadequateProspect(item)
 }
 
 function isValidProspect(item) {
     return !["noViability", "aborted"].includes(getProspectStatusCategory(item)) &&
         !isNoStartProspect(item) &&
-        !isDelinquentFormerClientProspect(item)
+    !isDelinquentFormerClientProspect(item) &&
+    !isInadequateProspect(item)
 }
 
 // Uma venda é real quando o contrato está em um status válido e possui valor.
