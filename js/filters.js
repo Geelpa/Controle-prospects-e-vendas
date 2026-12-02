@@ -1,3 +1,8 @@
+const globalSearchTextCache = new WeakMap()
+let cachedGlobalSearchQuery = null
+let normalizedGlobalSearchQuery = ""
+let globalSearchFilterTimeout = null
+
 function populateFilters(data) {
     populateMonthFilter(data)
     populateYearFilter(data)
@@ -5,12 +10,40 @@ function populateFilters(data) {
 }
 
 function matchesGlobalSearch(item, query) {
-    const normalizedQuery = normalize(query)
+    const queryText = String(query || "")
+    if (queryText !== cachedGlobalSearchQuery) {
+        cachedGlobalSearchQuery = queryText
+        normalizedGlobalSearchQuery = normalize(queryText)
+    }
+
+    const normalizedQuery = normalizedGlobalSearchQuery
     if (!normalizedQuery || normalizedQuery === "todos") return true
 
-    return Object.entries(item || {}).some(([key, value]) =>
-        normalize(`${key} ${value}`).includes(normalizedQuery)
-    )
+    let searchText = item && typeof item === "object"
+        ? globalSearchTextCache.get(item)
+        : undefined
+
+    if (searchText === undefined) {
+        searchText = Object.entries(item || {})
+            .map(([key, value]) => normalize(`${key} ${value}`))
+            .join("\u0000")
+        if (item && typeof item === "object") {
+            globalSearchTextCache.set(item, searchText)
+        }
+    }
+
+    return searchText.includes(normalizedQuery)
+}
+
+function scheduleGlobalSearchFilter() {
+    if (globalSearchFilterTimeout !== null) {
+        clearTimeout(globalSearchFilterTimeout)
+    }
+
+    globalSearchFilterTimeout = setTimeout(() => {
+        globalSearchFilterTimeout = null
+        applyFilters()
+    }, 250)
 }
 
 function getProspectSellerDisplayName(item) {
@@ -153,6 +186,11 @@ function populateYearFilter(data) {
 }
 
 function applyFilters() {
+    if (globalSearchFilterTimeout !== null) {
+        clearTimeout(globalSearchFilterTimeout)
+        globalSearchFilterTimeout = null
+    }
+
     const month =
         document.getElementById("monthFilter").value
 
@@ -162,12 +200,16 @@ function applyFilters() {
     const seller = document.getElementById("sellerFilter").value
     const globalSearch =
         document.getElementById("globalSearch")?.value || ""
+    const normalizedSearch = normalize(globalSearch)
+    const searchFilteredData = normalizedSearch && normalizedSearch !== "todos"
+        ? rawData.filter(item => matchesGlobalSearch(item, normalizedSearch))
+        : rawData
+
     // Build two filtered datasets:
     // 1) prospectFilteredData: used for prospect KPIs (based on registration date)
     // 2) salesFilteredData: used for wins/activations/charts (based on business/activation date)
 
-    const prospectFilteredData = rawData.filter(item => {
-        if (!matchesGlobalSearch(item, globalSearch)) return false
+    const prospectFilteredData = searchFilteredData.filter(item => {
         // seller match
         const sellerMatch =
             seller === "all" ||
@@ -189,8 +231,7 @@ function applyFilters() {
         return monthMatch && yearMatch
     })
 
-    const salesFilteredData = rawData.filter(item => {
-        if (!matchesGlobalSearch(item, globalSearch)) return false
+    const salesFilteredData = searchFilteredData.filter(item => {
         // seller match
         const sellerMatch =
             seller === "all" ||
@@ -218,6 +259,16 @@ function applyFilters() {
     ], month)
 
     processData(prospectFilteredData, salesFilteredData)
+}
+
+function applyDateFilters() {
+    populateSellerFilter(
+        rawData,
+        document.getElementById("monthFilter").value,
+        document.getElementById("yearFilter").value,
+        true
+    )
+    applyFilters()
 }
 
 function updateSalesChartFilters(data, selectedMonth) {
@@ -325,11 +376,11 @@ document
 
 document
     .getElementById("monthFilter")
-    .addEventListener("change", applyFilters)
+    .addEventListener("change", applyDateFilters)
 
 document
     .getElementById("yearFilter")
-    .addEventListener("change", applyFilters)
+    .addEventListener("change", applyDateFilters)
 
 document
     .getElementById("salesViewFilter")
@@ -341,4 +392,4 @@ document
 
 document
     .getElementById("globalSearch")
-    .addEventListener("input", applyFilters)
+    .addEventListener("input", scheduleGlobalSearchFilter)

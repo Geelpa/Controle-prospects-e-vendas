@@ -931,6 +931,10 @@ function getRankingReversalRate(entry) {
     return totalOutcomes > 0 ? entry.cancelled / totalOutcomes : 0;
 }
 
+function getRankingCancellationActivationRate(entry) {
+    return entry.cancelled / entry.won;
+}
+
 function getRankingScore(entry, options) {
     const conversion = options.type === "seller"
         ? (getSellerRankingConversion(entry, options.globalConversion) || 0)
@@ -978,8 +982,8 @@ function enrichRankingEntries(entries, options) {
         averageReceived: entry.won ? entry.received / entry.won : 0,
         averageCollected: entry.won ? entry.totalCollected / entry.won : 0,
         averageDuration: entry.durationCount ? entry.durationMonths / entry.durationCount : 0,
-        cancellationRate: entry.won + entry.cancelled > 0
-            ? getRankingReversalRate(entry) * 100
+        cancellationRate: entry.won > 0
+            ? getRankingCancellationActivationRate(entry) * 100
             : null
     }));
 }
@@ -1006,7 +1010,7 @@ function formatRankingCancellations(entry) {
     const countLabel = `${entry.cancelled} ${entry.cancelled === 1 ? "cancelado" : "cancelados"}`;
     const rateLabel = entry.cancellationRate === null
         ? "sem dados para calcular"
-        : `${entry.cancellationRate.toFixed(1).replace(".", ",")}% do total analisado`;
+        : `${entry.cancellationRate.toFixed(1).replace(".", ",")}% das ativações`;
     return `${countLabel} (${rateLabel})`;
 }
 
@@ -1180,14 +1184,14 @@ function getRankingSortHeaders(category) {
             ["label", "Plano"], ["won", "Ativações"],
             ["received", "Recebido"], ["activationTax", "Taxa paga"],
             ["totalCollected", "Total + taxa"], ["averageCollected", "Total/ativacao"],
-            ["averageDuration", "Permanencia media"], ["cancelled", "Cancelados (% do total analisado)"], ["score", "Nota"]
+            ["averageDuration", "Permanencia media"], ["cancelled", "Cancelados (% das ativações)"], ["score", "Nota"]
         ]
         : [
             ["label", "Nome"], ["won", "Ativações"],
             ...(category === "seller" ? [["prospects", "Prospecções"]] : []),
             ["conversion", "Conversão"],
             ["received", "Valor recebido total"], ["averageReceived", "Recebido/ativacao"],
-            ["averageTicket", "Ticket medio"], ["cancelled", "Cancelados (% do total analisado)"], ["score", "Nota"]
+            ["averageTicket", "Ticket medio"], ["cancelled", "Cancelados (% das ativações)"], ["score", "Nota"]
         ];
 }
 
