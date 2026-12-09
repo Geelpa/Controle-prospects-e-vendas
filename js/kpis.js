@@ -150,22 +150,29 @@ function updateKPIs({
     conversion,
     adjustedConversion,
     averageTicket,
-    totalTaxPaid // <-- Adicione aqui nos parâmetros
+    averageTicketPf,
+    averageTicketPj,
+    totalTaxPaid,
+    paidTaxActivationRate,
+    paidTaxActivationCount,
+    totalActivations
 }) {
     document.getElementById("averageTicket").innerText =
         averageTicket
+    document.getElementById("averageTicketBreakdown").innerText =
+        `PF: R$ ${averageTicketPf} • PJ: R$ ${averageTicketPj}`
 
     document.getElementById("totalProspects").innerText =
         total
     document.getElementById("validProspects").innerText =
-        `Prospects válidos: ${validProspects} (${getKpiPercent(validProspects, total)}% do total)`
+        `Válidos: ${validProspects} (${getKpiPercent(validProspects, total)}%)`
     document.getElementById("prospectsDailyAverage").innerText =
         formatDailyKpi(prospectsDailyAverage)
 
     document.getElementById("wonDeals").innerText =
         won
-    document.getElementById("wonDealsPercent").innerText =
-        `${getKpiPercent(won, total)}% do total`
+    // document.getElementById("wonDealsPercent").innerText =
+    //     `${getKpiPercent(won, total)}% do total`
     document.getElementById("activationsDailyAverage").innerText =
         formatDailyKpi(activationsDailyAverage)
     document.getElementById("wonPlanBreakdown").innerText =
@@ -203,6 +210,8 @@ function updateKPIs({
 
     document.getElementById("totalTaxPaid").innerText =
         totalTaxPaid
+    document.getElementById("paidTaxActivationRate").innerText =
+        `${paidTaxActivationRate}% das ativações`
 
     document.getElementById("conversionRate").innerText =
         `${conversion.toLocaleString("pt-BR", {
@@ -311,7 +320,7 @@ function formatDailyKpi(value) {
         : `Média diária: ${value.toLocaleString("pt-BR", {
             minimumFractionDigits: 2,
             maximumFractionDigits: 2
-        })} / dia`
+        })}`
 }
 
 function getKpiPercent(value, total) {

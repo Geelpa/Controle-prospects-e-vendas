@@ -143,6 +143,9 @@ function processData(prospectData, salesData) {
     let totalRevenue = 0;
     let totalTaxRevenue = 0;
     let validContractCount = 0;
+    const planRevenue = { pf: 0, pj: 0 };
+    const planContractCount = { pf: 0, pj: 0 };
+    let paidTaxActivationCount = 0;
 
     // Para manter coerência, os financeiros consideram apenas os prospects válidos (mesma base usada nos KPIs)
     const wonOnly = wonRows;
@@ -154,27 +157,47 @@ function processData(prospectData, salesData) {
         if (price > 0) {
             totalRevenue += price;
             validContractCount++;
+            const planType = isBusinessPlan(item) ? "pj" : "pf";
+            planRevenue[planType] += price;
+            planContractCount[planType]++;
         }
 
         if (tax > 0) {
             totalTaxRevenue += tax;
+            paidTaxActivationCount++;
         }
     });
 
     const avgValue = validContractCount > 0 ? totalRevenue / validContractCount : 0;
+    const averageTicketPf = planContractCount.pf > 0
+        ? planRevenue.pf / planContractCount.pf
+        : 0;
+    const averageTicketPj = planContractCount.pj > 0
+        ? planRevenue.pj / planContractCount.pj
+        : 0;
+    const paidTaxActivationRate = wonOnly.length > 0
+        ? paidTaxActivationCount / wonOnly.length * 100
+        : 0;
 
     // --- BLOCO 3: FORMATAÇÃO DOS RESULTADOS ---
 
-    const averageTicket = avgValue.toLocaleString("pt-BR", {
+    const formatAverageTicket = value => value.toLocaleString("pt-BR", {
         style: "decimal",
         minimumFractionDigits: 2,
         maximumFractionDigits: 2
     });
+    const averageTicket = formatAverageTicket(avgValue);
+    const formattedAverageTicketPf = formatAverageTicket(averageTicketPf);
+    const formattedAverageTicketPj = formatAverageTicket(averageTicketPj);
 
     const formattedTaxRevenue = Math.round(totalTaxRevenue).toLocaleString("pt-BR", {
         style: "decimal",
         minimumFractionDigits: 0,
         maximumFractionDigits: 0
+    });
+    const formattedPaidTaxActivationRate = paidTaxActivationRate.toLocaleString("pt-BR", {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1
     });
 
     // --- BLOCO DE ATUALIZAÇÃO DOS CARDS NA TELA ---
@@ -199,7 +222,12 @@ function processData(prospectData, salesData) {
         cancelled,
         conversion,
         averageTicket,
-        totalTaxPaid: formattedTaxRevenue
+        averageTicketPf: formattedAverageTicketPf,
+        averageTicketPj: formattedAverageTicketPj,
+        totalTaxPaid: formattedTaxRevenue,
+        paidTaxActivationRate: formattedPaidTaxActivationRate,
+        paidTaxActivationCount,
+        totalActivations: wonOnly.length
     });
     updateMonthlyGoal()
 
