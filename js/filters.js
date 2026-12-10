@@ -109,31 +109,28 @@ function populateSellerFilter(data, selectedMonth, selectedYear, preserveSelecti
 }
 
 function populateMonthFilter(data) {
-
-    const monthFilter =
-        document.getElementById("monthFilter")
-
-    monthFilter.innerHTML =
-        `<option value="all">Todos</option>`
-
+    const monthFilters = [
+        document.getElementById("monthFilter"),
+        document.getElementById("goalMonthFilter")
+    ].filter(Boolean)
     const months = Array.from({ length: 12 }, (_, index) => index + 1)
 
-    months.forEach(month => {
+    monthFilters.forEach(monthFilter => {
+        monthFilter.innerHTML = `<option value="all">Todos</option>`
 
-        const option =
-            document.createElement("option")
-
-        option.value = month
-
-        option.textContent =
-            MONTH_MAP[month]
-
-        monthFilter.appendChild(option)
+        months.forEach(month => {
+            const option = document.createElement("option")
+            option.value = month
+            option.textContent = MONTH_MAP[month]
+            monthFilter.appendChild(option)
+        })
     })
 
     // Mantém o mês vigente selecionado mesmo quando ainda não há registros nele.
     const currentMonth = new Date().getMonth() + 1
-    monthFilter.value = String(currentMonth)
+    monthFilters.forEach(monthFilter => {
+        monthFilter.value = String(currentMonth)
+    })
 }
 
 function populateYearFilter(data) {
@@ -232,10 +229,12 @@ function applyFilters() {
     })
 
     const salesFilteredData = searchFilteredData.filter(item => {
-        // seller match
+        const sellerName = isWon(item)
+            ? resolveSellerDisplayName(getSellerValue(item))
+            : getProspectSellerDisplayName(item)
         const sellerMatch =
             seller === "all" ||
-            normalize(resolveSellerDisplayName(getSellerValue(item))) === normalize(String(seller))
+            normalize(sellerName) === normalize(String(seller))
 
         if (!sellerMatch) return false
 
@@ -262,6 +261,11 @@ function applyFilters() {
 }
 
 function applyDateFilters() {
+    const goalMonthFilter = document.getElementById("goalMonthFilter")
+    if (goalMonthFilter) {
+        goalMonthFilter.value = document.getElementById("monthFilter").value
+    }
+
     populateSellerFilter(
         rawData,
         document.getElementById("monthFilter").value,
@@ -377,6 +381,13 @@ document
 document
     .getElementById("monthFilter")
     .addEventListener("change", applyDateFilters)
+
+document
+    .getElementById("goalMonthFilter")
+    .addEventListener("change", event => {
+        document.getElementById("monthFilter").value = event.target.value
+        applyDateFilters()
+    })
 
 document
     .getElementById("yearFilter")

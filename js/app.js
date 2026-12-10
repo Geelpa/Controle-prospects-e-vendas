@@ -577,18 +577,6 @@ function updateMonthlyGoal() {
     })
     const monthlyActivationGoal = 240
 
-    const selectedSeller = normalize(document.getElementById("sellerFilter")?.value || "all")
-    const query = document.getElementById("globalSearch")?.value || ""
-    const matchesGoalFilters = (item, preferContractSeller = false) => {
-        if (query && !matchesGlobalSearch(item, query)) return false
-        if (selectedSeller === "all") return true
-
-        const seller = preferContractSeller
-            ? getContractSellerValue(item) || getSellerValue(item)
-            : getProspectSellerValue(item) || getSellerValue(item)
-        return normalize(resolveSellerDisplayName(seller)) === selectedSeller
-    }
-
     const targetMonthStart = new Date(targetDate.getFullYear(), targetDate.getMonth(), 1)
     const targetMonthEnd = new Date(targetDate.getFullYear(), targetDate.getMonth() + 1, 0)
     const targetMonthDays = targetMonthEnd.getDate()
@@ -606,8 +594,8 @@ function updateMonthlyGoal() {
     }
 
     const uniqueLeads = new Map()
-    const prospectRows = (rawData || []).filter(item =>
-        isNewProspect(item, COLUMN_MAP) && matchesGoalFilters(item)
+    const prospectRows = (currentProspectFilteredData || []).filter(item =>
+        isNewProspect(item, COLUMN_MAP)
     )
     prospectRows.forEach(item => {
         const date = extractRegistrationDate(item)
@@ -622,9 +610,8 @@ function updateMonthlyGoal() {
         date >= targetMonthStart && date <= observedThroughDate
     )
 
-    const monthActivationRows = getUniqueWonRows((rawData || []).filter(item =>
-        matchesGoalFilters(item, true)
-    )).map(item => ({ item, date: extractActivationDate(item) }))
+    const monthActivationRows = getUniqueWonRows(currentFilteredData || [])
+        .map(item => ({ item, date: extractActivationDate(item) }))
         .filter(entry => entry.date &&
             entry.date >= targetMonthStart &&
             entry.date <= observedThroughDate)
@@ -738,6 +725,22 @@ function updateMonthlyGoal() {
     setText("goalHistoryPeriod", isTargetMonthFuture
         ? `Mês selecionado: ${targetLabel} · O período ainda não começou.`
         : `Mês analisado: ${targetLabel} · ${formatCount(monthLeads.length)} leads cadastrados · ${formatCount(monthActivationRows.length)} ativações realizadas · Conversão: ativações pela data de ativação + perdas pela data de cadastro.`)
+    const diagnosis = isTargetMonthFuture
+        ? "O período ainda não começou; o diagnóstico estará disponível após o início do mês."
+        : isTargetMonthCurrent
+            ? "Diagnóstico parcial: o mês ainda está em andamento e os resultados podem mudar até o fechamento."
+            : monthActivationRows.length >= monthlyActivationGoal
+                ? `Meta atingida: ${formatCount(monthActivationRows.length)} de ${formatCount(monthlyActivationGoal)} ativações no período.`
+                : monthLeads.length === 0
+                    ? `Principal ponto de atenção: entrada de leads. Não houve leads cadastrados no período, frente à meta de ${formatCount(monthlyActivationGoal)} ativações.`
+                    : conversionOutcomeCount === 0
+                        ? `Ainda não há resultados suficientes para avaliar conversão. Foram cadastrados ${formatCount(monthLeads.length)} leads, mas não houve Vencemos ou Perdemos no período.`
+                        : conversionRate === 0
+                            ? `Principal ponto de atenção: conversão. Houve ${formatCount(monthLeads.length)} leads, mas nenhuma ativação entre os resultados Vencemos/Perdemos.`
+                            : monthLeads.length < leadTarget
+                                ? `Principal ponto de atenção: entrada de leads. Foram cadastrados ${formatCount(monthLeads.length)}; com a conversão observada de ${(conversionRate * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%, seriam necessários ${formatCount(leadTarget)} para a meta de ${formatCount(monthlyActivationGoal)} ativações.`
+                                : `Principal ponto de atenção: conversão/efetivação. A entrada de ${formatCount(monthLeads.length)} leads foi suficiente pela conversão observada, mas o período fechou com ${formatCount(monthActivationRows.length)} de ${formatCount(monthlyActivationGoal)} ativações. Verifique a conversão e o tempo de maturação dos prospects.`
+    setText("goalDiagnosis", diagnosis)
     setText("goalStatus", leadTarget === null
         ? conversionOutcomeCount === 0
             ? `Meta mensal: ${formatCount(monthlyActivationGoal)} ativações. A meta de leads depende de haver Vencemos ou Perdemos no mês selecionado.`

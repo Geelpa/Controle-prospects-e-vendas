@@ -1215,9 +1215,20 @@
                         Acompanhe as metas de ativações e leads, a conversão dos prospects válidos e as médias diárias do mês selecionado.
                     </p>
                 </div>
-                <span class="rounded-full border border-[#876247] bg-[#4b3528] px-3 py-1.5 text-[0.68rem] font-medium text-[#e5c9ac]">
-                    Mês e ano definidos pelos filtros do painel
-                </span>
+                <div class="flex flex-wrap items-end gap-3">
+                    <div>
+                        <label for="goalMonthFilter" class="mb-1 block text-xs font-medium text-[#e5c9ac]">
+                            Mês da meta
+                        </label>
+                        <select id="goalMonthFilter"
+                            class="rounded-lg border border-[#6b4f3f] bg-[#4b3528] p-2 text-sm font-medium text-[#e5c9ac]">
+                            <option value="all">Todos</option>
+                        </select>
+                    </div>
+                    <span class="rounded-full border border-[#876247] bg-[#4b3528] px-3 py-1.5 text-[0.68rem] font-medium text-[#e5c9ac]">
+                        Ano definido pelo filtro do painel
+                    </span>
+                </div>
             </div>
 
             <div class="mt-5 grid gap-5 xl:grid-cols-2">
@@ -1345,6 +1356,7 @@
                 <div class="rounded-xl border border-[#6b4f3f] bg-[#36271f] p-4">
                     <p class="text-xs font-semibold uppercase tracking-[0.15em] text-[#d6ad87]">Resumo do mês selecionado</p>
                     <p id="goalHistoryPeriod" class="mt-2 text-sm leading-6 text-[#e5c9ac]">Histórico: --</p>
+                    <p id="goalDiagnosis" class="mt-2 text-sm leading-6 text-[#f3e2cc]" role="status">Diagnóstico: --</p>
                 </div>
             </div>
             <p id="goalStatus" class="mt-4 text-sm text-[#d6ad87]" role="status">Carregue uma base para calcular as metas e as médias diárias.</p>
