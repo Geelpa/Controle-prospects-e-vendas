@@ -4,6 +4,10 @@ function normalize(text) {
         .toLowerCase()
 }
 
+const registrationDateCache = new WeakMap()
+const activationDateCache = new WeakMap()
+const businessDateCache = new WeakMap()
+
 function destroyChart(chart) {
     if (chart) {
         chart.destroy()
@@ -216,15 +220,21 @@ function extractDateFromColumns(row, columnNames) {
 }
 
 function extractRegistrationDate(row) {
-    return extractDateFromColumns(row, [
+    if (!row || typeof row !== "object") return null
+    if (registrationDateCache.has(row)) return registrationDateCache.get(row)
+    const date = extractDateFromColumns(row, [
         COLUMN_MAP.data,
         "Data do cadastro",
         "Data cadastro"
     ])
+    registrationDateCache.set(row, date)
+    return date
 }
 
 function extractActivationDate(row) {
-    return extractDateFromColumns(row, [
+    if (!row || typeof row !== "object") return null
+    if (activationDateCache.has(row)) return activationDateCache.get(row)
+    const date = extractDateFromColumns(row, [
         COLUMN_MAP.dataAtivacao,
         "Data ativação",
         "Data de ativação",
@@ -233,6 +243,8 @@ function extractActivationDate(row) {
         "Data Ativação",
         "Data Ativacao"
     ])
+    activationDateCache.set(row, date)
+    return date
 }
 
 function getModalDateValue(row) {
@@ -263,6 +275,7 @@ function getModalDateValue(row) {
 
 function getBusinessDateForRow(row) {
     if (!row) return null
+    if (businessDateCache.has(row)) return businessDateCache.get(row)
 
     const activationDate = extractActivationDate(row)
     const hasActivationDate = !!activationDate
@@ -277,10 +290,13 @@ function getBusinessDateForRow(row) {
     )
 
     if (hasActivationDate && hasWonSignal) {
+        businessDateCache.set(row, activationDate)
         return activationDate
     }
 
-    return extractRegistrationDate(row)
+    const businessDate = extractRegistrationDate(row)
+    businessDateCache.set(row, businessDate)
+    return businessDate
 }
 
 function resolveSellerDisplayName(value) {

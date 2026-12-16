@@ -232,9 +232,11 @@ function processData(prospectData, salesData) {
     updateMonthlyGoal()
 
     // Executa a auditoria consolidada para ajudar a diagnosticar diferenças com o IXC
-    try {
-        logDashboardAudit(salesData || [], prospectsData, isNewProspect, currentDashboardMetrics);
-    } catch (e) { /** não quebrar a execução */ }
+    if (window.DASHBOARD_DEBUG === true) {
+        try {
+            logDashboardAudit(salesData || [], prospectsData, isNewProspect, currentDashboardMetrics);
+        } catch (e) { /** não quebrar a execução */ }
+    }
      // === FUNÇÃO DE AUDITORIA DE VENDEDOR PARA GRÁFICOS E PÓDIOS ===
     // Retorna o Vendedor do Contrato se existir, caso contrário mantém o do Prospect.
     // Isso evita usar { ...item } e quebrar a leitura da planilha!
@@ -913,12 +915,38 @@ function isExcludedRankingSeller(label) {
     return normalizedLabel === "leo" || normalizedLabel === "sem vendedor";
 }
 
-function getSellerRankingGroupMetrics(rows, prospects) {
+function getSellerRankingGroupMetrics(rows, prospects, wonKpiRows) {
     const grouped = new Map();
     getRankingGroupMetrics(rows, COLUMN_MAP.vendedor).forEach(entry => {
         entry.prospects = 0;
         entry.validProspects = 0;
+        entry.won = 0;
+        entry.revenue = 0;
+        entry.received = 0;
         grouped.set(normalize(entry.label), entry);
+    });
+
+    (wonKpiRows || []).forEach(item => {
+        const contractSeller = getContractSellerValue(item);
+        const seller = contractSeller || getSellerValue(item);
+        const label = resolveSellerDisplayName(seller) || seller || "Sem vendedor";
+        const key = normalize(label);
+        if (!key || key === "undefined") return;
+
+        if (!grouped.has(key)) {
+            const entry = createRankingGroupEntry(label);
+            entry.prospects = 0;
+            entry.validProspects = 0;
+            grouped.set(key, entry);
+        }
+
+        const entry = grouped.get(key);
+        entry.won++;
+        entry.revenue += parseCurrencyNumber(item?.[COLUMN_MAP.valorContrato]);
+        entry.received += parseCurrencyNumber(item?.[COLUMN_MAP.valorRecebido]);
+
+        const monthKey = getRankingMonthKey(item);
+        if (monthKey) entry.months.add(monthKey);
     });
 
     (prospects || []).forEach(item => {
@@ -939,7 +967,10 @@ function getSellerRankingGroupMetrics(rows, prospects) {
     });
 
     return Array.from(grouped.values())
-        .filter(entry => !isExcludedRankingSeller(entry.label));
+        .filter(entry =>
+            !isExcludedRankingSeller(entry.label) &&
+            (entry.won > 0 || entry.prospects > 0)
+        );
 }
 
 function getRankingConversion(won, lost, globalConversion) {
@@ -950,11 +981,9 @@ function getRankingConversion(won, lost, globalConversion) {
     return ((won + globalConversion * 5) / (total + 5)) * 100;
 }
 
-function getSellerRankingConversion(entry, globalConversion = 0) {
+function getSellerRankingConversion(entry) {
     if (entry.validProspects <= 0) return null;
-
-    const losses = Math.max(0, entry.validProspects - entry.won);
-    return Math.min(100, getRankingConversion(entry.won, losses, globalConversion));
+    return (entry.won / entry.validProspects) * 100;
 }
 
 function getRankingReversalRate(entry) {
@@ -968,7 +997,7 @@ function getRankingCancellationActivationRate(entry) {
 
 function getRankingScore(entry, options) {
     const conversion = options.type === "seller"
-        ? (getSellerRankingConversion(entry, options.globalConversion) || 0)
+        ? (getSellerRankingConversion(entry) || 0)
         : getRankingConversion(entry.won, entry.lost, options.globalConversion);
     const volume = options.maxWon ? entry.won / options.maxWon : 0;
     const consistency = options.totalMonths
@@ -1006,7 +1035,7 @@ function enrichRankingEntries(entries, options) {
     return entries.map(entry => ({
         ...entry,
         conversion: options.type === "seller"
-            ? getSellerRankingConversion(entry, options.globalConversion)
+            ? getSellerRankingConversion(entry)
             : getRankingConversion(entry.won, entry.lost, options.globalConversion),
         score: getRankingScore(entry, options),
         averageTicket: entry.won ? entry.revenue / entry.won : 0,
@@ -1069,6 +1098,11 @@ function formatRankingConversion(entry, includeRevenue = false) {
     return details.join(" • ");
 }
 
+function isOwnershipTransferRankingRow(item) {
+    return [item?.[COLUMN_MAP.canal], item?.[COLUMN_MAP.campanha], item?.[COLUMN_MAP.canalOrigem]]
+        .some(value => normalize(String(value || "")) === "troca de titularidade");
+}
+
 function updateTopRanking(metrics, sellerRows) {
     const ranking = document.getElementById("topRanking");
     if (!ranking) return;
@@ -1084,7 +1118,8 @@ function updateTopRanking(metrics, sellerRows) {
     const normalizedSalesRows = metrics.salesRows;
     const allRankingRows = metrics.rankingRows;
     const rankingReferenceDate = new Date();
-    const acquisitionRows = getAcquisitionRankingRows(allRankingRows);
+    const acquisitionRows = getAcquisitionRankingRows(allRankingRows)
+        .filter(item => !isOwnershipTransferRankingRow(item));
     const totalMonths = new Set(allRankingRows.map(getRankingMonthKey).filter(Boolean)).size;
     const acquisitionMonths = new Set(acquisitionRows.map(getRankingMonthKey).filter(Boolean)).size;
     const totalWon = allRankingRows.filter(isWon).length;
@@ -1098,7 +1133,11 @@ function updateTopRanking(metrics, sellerRows) {
         ? acquisitionWon / (acquisitionWon + acquisitionLost)
         : 0;
 
-    const sellerEntries = getSellerRankingGroupMetrics(allRankingRows, metrics.prospects);
+    const sellerEntries = getSellerRankingGroupMetrics(
+        allRankingRows,
+        metrics.prospects,
+        metrics.wonKpiRows
+    );
     const sellerOptions = {
         type: "seller",
         globalConversion,
@@ -1111,7 +1150,8 @@ function updateTopRanking(metrics, sellerRows) {
     };
     const topSeller = getBestRankingEntry(sellerEntries, sellerOptions);
 
-    const campaignRankingRows = getCampaignRankingRows(allRankingRows);
+    const campaignRankingRows = getCampaignRankingRows(allRankingRows)
+        .filter(item => !isOwnershipTransferRankingRow(item));
     const campaignWon = campaignRankingRows.filter(isWon).length;
     const campaignLost = campaignRankingRows.filter(isLossStatus).length;
     const campaignConversion = campaignWon + campaignLost > 0
@@ -1187,7 +1227,7 @@ function getRankingViewConfig(category) {
     return {
         seller: {
             title: "Ranking de vendedores",
-            subtitle: "Ativações (60%), prospecções, conversão (20%), receita, recebimentos, consistência e cancelados"
+            subtitle: "Ativações (60%), conversão ajustada (20%), receita, recebimentos, consistência e cancelados"
         },
         campaign: {
             title: "Ranking de campanhas",
@@ -1220,7 +1260,7 @@ function getRankingSortHeaders(category) {
         : [
             ["label", "Nome"], ["won", "Ativações"],
             ...(category === "seller" ? [["prospects", "Prospecções"]] : []),
-            ["conversion", "Conversão"],
+            ["conversion", "Conversão ajustada"],
             ["received", "Valor recebido total"], ["averageReceived", "Recebido/ativacao"],
             ["averageTicket", "Ticket medio"], ["cancelled", "Cancelados (% das ativações)"], ["score", "Nota"]
         ];

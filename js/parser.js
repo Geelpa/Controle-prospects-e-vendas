@@ -3,6 +3,24 @@ let financialMergeConflicts = []
 const SHORTCUT_STORAGE_KEY = "dashboardComercial.shortcuts"
 let editingShortcutId = ""
 
+function showDashboardLoading(message = "Lendo e processando CSVs...") {
+    const overlay = document.getElementById("dashboardLoadingOverlay")
+    const text = document.getElementById("dashboardLoadingText")
+    if (text) text.textContent = message
+    if (overlay) {
+        overlay.classList.remove("hidden")
+        overlay.classList.add("flex")
+    }
+}
+
+function hideDashboardLoading() {
+    const overlay = document.getElementById("dashboardLoadingOverlay")
+    if (overlay) {
+        overlay.classList.add("hidden")
+        overlay.classList.remove("flex")
+    }
+}
+
 document
     .getElementById("csvFile")
     .addEventListener("change", handleFile)
@@ -803,6 +821,7 @@ async function loadShortcut(shortcutId) {
         await processCsvFiles(files, true)
     } catch (error) {
         console.error("Erro ao carregar atalho:", error)
+        if (typeof hideDashboardLoading === "function") hideDashboardLoading()
     } finally {
         if (select) {
             select.value = shortcutId
@@ -816,6 +835,10 @@ async function processCsvFiles(newlySelectedFiles, replaceUploadedFiles = false)
 
     if (!newlySelectedFiles.length) return
 
+    if (typeof showDashboardLoading === "function") {
+        showDashboardLoading("Lendo e processando CSVs...")
+    }
+
     financialMergeConflicts = []
 
     const uniqueFiles = Array.from(
@@ -827,6 +850,7 @@ async function processCsvFiles(newlySelectedFiles, replaceUploadedFiles = false)
 
     uploadedCsvFiles = uniqueFiles
 
+    await new Promise(resolve => requestAnimationFrame(resolve))
     const parsedFiles = await Promise.all(uploadedCsvFiles.map(parseCsvFile))
     const parsedRows = parsedFiles.flat()
     const receivedByContract = buildReceivedByContract(parsedRows)
@@ -850,6 +874,7 @@ async function processCsvFiles(newlySelectedFiles, replaceUploadedFiles = false)
     populateFilters(rawData)
     showDashboard()
     applyFilters()
+    requestAnimationFrame(hideDashboardLoading)
 }
 
 async function handleFile(event) {
@@ -862,6 +887,7 @@ async function handleFile(event) {
         await processCsvFiles(newlySelectedFiles)
     } catch (error) {
         console.error("Erro ao processar CSVs:", error)
+        if (typeof hideDashboardLoading === "function") hideDashboardLoading()
     }
 }
 

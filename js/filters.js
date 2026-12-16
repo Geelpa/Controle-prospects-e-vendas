@@ -2,6 +2,8 @@ const globalSearchTextCache = new WeakMap()
 let cachedGlobalSearchQuery = null
 let normalizedGlobalSearchQuery = ""
 let globalSearchFilterTimeout = null
+const dashboardFilterCache = new Map()
+let dashboardFilterTimer = null
 
 function populateFilters(data) {
     populateMonthFilter(data)
@@ -43,7 +45,15 @@ function scheduleGlobalSearchFilter() {
     globalSearchFilterTimeout = setTimeout(() => {
         globalSearchFilterTimeout = null
         applyFilters()
-    }, 250)
+    }, 120)
+}
+
+function scheduleDashboardFilter() {
+    if (dashboardFilterTimer !== null) clearTimeout(dashboardFilterTimer)
+    dashboardFilterTimer = setTimeout(() => {
+        dashboardFilterTimer = null
+        applyFilters()
+    }, 80)
 }
 
 function getProspectSellerDisplayName(item) {
@@ -126,8 +136,13 @@ function populateMonthFilter(data) {
         })
     })
 
-    // Mantém o mês vigente selecionado mesmo quando ainda não há registros nele.
-    const currentMonth = new Date().getMonth() + 1
+    const latestDate = (data || [])
+        .map(item => getBusinessDateForRow(item))
+        .filter(Boolean)
+        .reduce((latest, date) => !latest || date > latest ? date : latest, null)
+    const currentMonth = latestDate
+        ? latestDate.getMonth() + 1
+        : new Date().getMonth() + 1
     monthFilters.forEach(monthFilter => {
         monthFilter.value = String(currentMonth)
     })
@@ -173,13 +188,7 @@ function populateYearFilter(data) {
         yearFilter.appendChild(option)
     })
 
-    // Seleciona por padrão o ano atual se presente nos dados
-    const currentYear = new Date().getFullYear()
-    if (years.includes(currentYear)) {
-        yearFilter.value = String(currentYear)
-    } else {
-        yearFilter.value = "all"
-    }
+    yearFilter.value = years.length ? String(years[0]) : "all"
 }
 
 function applyFilters() {
@@ -202,12 +211,21 @@ function applyFilters() {
         ? rawData.filter(item => matchesGlobalSearch(item, normalizedSearch))
         : rawData
 
+    const filterCacheKey = JSON.stringify([month, year, seller, normalizedSearch])
+    const cachedFilter = dashboardFilterCache.get(filterCacheKey)
+    if (cachedFilter) {
+        dashboardFilterCache.delete(filterCacheKey)
+        dashboardFilterCache.set(filterCacheKey, cachedFilter)
+        updateSalesChartFilters([ ...cachedFilter.salesFilteredData, ...cachedFilter.prospectFilteredData ], month)
+        processData(cachedFilter.prospectFilteredData, cachedFilter.salesFilteredData)
+        return
+    }
+
     // Build two filtered datasets:
     // 1) prospectFilteredData: used for prospect KPIs (based on registration date)
     // 2) salesFilteredData: used for wins/activations/charts (based on business/activation date)
 
     const prospectFilteredData = searchFilteredData.filter(item => {
-        // seller match
         const sellerMatch =
             seller === "all" ||
             normalize(getProspectSellerDisplayName(item)) === normalize(String(seller))
@@ -230,7 +248,7 @@ function applyFilters() {
 
     const salesFilteredData = searchFilteredData.filter(item => {
         const sellerName = isWon(item)
-            ? resolveSellerDisplayName(getSellerValue(item))
+            ? resolveSellerDisplayName(getContractSellerValue(item) || getSellerValue(item))
             : getProspectSellerDisplayName(item)
         const sellerMatch =
             seller === "all" ||
@@ -257,6 +275,12 @@ function applyFilters() {
         ...prospectFilteredData
     ], month)
 
+    dashboardFilterCache.delete(filterCacheKey)
+    dashboardFilterCache.set(filterCacheKey, { prospectFilteredData, salesFilteredData })
+    if (dashboardFilterCache.size > 12) {
+        dashboardFilterCache.delete(dashboardFilterCache.keys().next().value)
+    }
+
     processData(prospectFilteredData, salesFilteredData)
 }
 
@@ -272,7 +296,7 @@ function applyDateFilters() {
         document.getElementById("yearFilter").value,
         true
     )
-    applyFilters()
+    scheduleDashboardFilter()
 }
 
 function updateSalesChartFilters(data, selectedMonth) {
@@ -376,7 +400,7 @@ function formatShortDate(date) {
 
 document
     .getElementById("sellerFilter")
-    .addEventListener("change", applyFilters)
+    .addEventListener("change", scheduleDashboardFilter)
 
 document
     .getElementById("monthFilter")
@@ -395,11 +419,11 @@ document
 
 document
     .getElementById("salesViewFilter")
-    .addEventListener("change", applyFilters)
+    .addEventListener("change", scheduleDashboardFilter)
 
 document
     .getElementById("weekFilter")
-    .addEventListener("change", applyFilters)
+    .addEventListener("change", scheduleDashboardFilter)
 
 document
     .getElementById("globalSearch")
